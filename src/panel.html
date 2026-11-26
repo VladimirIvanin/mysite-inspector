@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Site Inspector</title>
+<title>mysite-inspector</title>
 <link rel="stylesheet" href="panel.css">
 <script src="panel.js" defer></script>
 </head>
 <body>
-<header data-chrome-only><img src="icon.png" alt="" width="23" height="23"><h1>Site Inspector</h1></header>
+<header data-chrome-only><img src="icon.png" alt="" width="23" height="23"><h1>mysite-inspector</h1></header>
 <main>
 <section class="passport" aria-label="Паспорт страницы">
 <h2 id="domain">Текущая вкладка</h2>
@@ -61,7 +61,19 @@
 <details><summary>Загрузка <span id="load-count"></span><span class="section-collapse" aria-hidden="true">Скрыть</span></summary><div id="loading"></div></details>
 </div>
 <div id="slow-requests" role="tabpanel" aria-labelledby="slow-tab" tabindex="0" hidden></div>
-<div id="ajax" role="tabpanel" aria-labelledby="ajax-tab" tabindex="0" hidden></div>
+<div id="ajax" role="tabpanel" aria-labelledby="ajax-tab" tabindex="0" hidden>
+<div class="ajax-controls">
+<label>Сортировка
+<select id="ajax-order">
+<option value="newest">Сначала новые</option>
+<option value="duration">Сначала долгие</option>
+<option value="size">Сначала тяжёлые</option>
+</select>
+</label>
+<label class="ajax-capture"><input id="ajax-capture" type="checkbox"> Показывать JSON ответов</label>
+</div>
+<div id="ajax-list"></div>
+</div>
 <footer>
 <details>
 <summary>Данные для разработчика<span class="section-collapse" aria-hidden="true">Скрыть</span></summary>

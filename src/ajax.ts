@@ -8,7 +8,19 @@ export type PendingAjax = {
   id: number; url: string; type: AjaxRequest['type']; startMs: number; startedAt: number;
 };
 
-export function resolvePendingAjax(pending: PendingAjax[], requests: AjaxRequest[]) {
+export type AjaxOrder = 'newest' | 'duration' | 'size';
+
+export function sortAjaxRows(requests: (AjaxRequest | PendingAjax)[], order: AjaxOrder, now: number) {
+  const value = (request: AjaxRequest | PendingAjax) => {
+    if (order === 'duration') return 'durationMs' in request ? request.durationMs : Math.max(0, now - request.startedAt);
+    if (order === 'size') return 'bodyBytes' in request ? request.bodyBytes ?? -1 : -1;
+    return request.startMs;
+  };
+  return [...requests].sort((a, b) => value(b) - value(a) || b.startMs - a.startMs);
+}
+
+export function resolvePendingAjax(pending: PendingAjax[], requests: AjaxRequest[],
+  onMatch?: (request: AjaxRequest, id: number) => void) {
   const remaining = [...pending];
   for (const request of requests) {
     let match = -1;
@@ -18,7 +30,10 @@ export function resolvePendingAjax(pending: PendingAjax[], requests: AjaxRequest
       const gap = Math.abs(item.startMs - request.startMs);
       if (gap < tolerance) { match = index; tolerance = gap; }
     }
-    if (match >= 0) remaining.splice(match, 1);
+    if (match >= 0) {
+      const [finished] = remaining.splice(match, 1);
+      onMatch?.(request, finished.id);
+    }
   }
   return remaining;
 }

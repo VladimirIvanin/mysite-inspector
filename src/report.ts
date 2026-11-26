@@ -14,7 +14,7 @@ export function summary(snapshot: Snapshot) {
   const images = snapshot.resources.filter(resource => resource.kind === 'image');
   const time = (value: number | null) => value === null ? 'н/д' : value + ' мс';
   return [
-    'Site Inspector · ' + snapshot.domain,
+    'mysite-inspector · ' + snapshot.domain,
     snapshot.page + (snapshot.preview ? ' · предпросмотр' : '') + ' · ' + snapshot.platform,
     'Поколение темы: ' + (snapshot.generation ?? 'н/д') + (snapshot.generationSource ? ' (' + snapshot.generationSource + ')' : ''),
     'Common JS: ' + (safeVersions(snapshot.versions).join(', ') || 'н/д') + ' · ' + snapshot.commonSources.map(diagnosticUrl).join(', '),

@@ -1,5 +1,5 @@
 // This function is serialized and run in the inspected page's world.
-export function installAjaxProbe(token: string, marker: string) {
+export function installAjaxProbe(token: string, marker: string, bodyEvent: string) {
   if (document.documentElement?.getAttribute(marker) !== token) return;
 
   const originalFetch = window.fetch;
@@ -8,6 +8,7 @@ export function installAjaxProbe(token: string, marker: string) {
   const originalSend = xhr.send;
   const xhrUrls = new WeakMap<XMLHttpRequest, string>();
   const post = window.postMessage.bind(window);
+  const dispatch = document.dispatchEvent.bind(document);
   let sequence = 0;
   let active = true;
 
@@ -24,14 +25,68 @@ export function installAjaxProbe(token: string, marker: string) {
     }
   }
 
+  const maxBody = 64 * 1024;
+  let readers = 0;
+
+  function captureEnabled() {
+    return active && document.documentElement?.getAttribute(marker + '-json') === token;
+  }
+
+  function jsonResponse(url: string, mime: string | null, length: string | null) {
+    if (!url || !captureEnabled() || Number(length) > maxBody) return false;
+    const type = mime?.split(';', 1)[0].trim().toLowerCase();
+    return new URL(url, document.baseURI).origin === location.origin &&
+      (type === 'application/json' || !!type?.endsWith('+json'));
+  }
+
+  function shareBody(id: number, body: string) {
+    if (captureEnabled() && body && body.length <= maxBody && new TextEncoder().encode(body).byteLength <= maxBody) {
+      dispatch(new CustomEvent(bodyEvent, { detail: id + '\n' + body }));
+    }
+  }
+
+  async function readFetchBody(id: number, response: Response) {
+    if (readers >= 4 || !jsonResponse(response.url, response.headers.get('Content-Type'),
+      response.headers.get('Content-Length'))) return;
+    const reader = response.clone().body?.getReader();
+    if (!reader) return;
+    readers++;
+    const decoder = new TextDecoder();
+    let body = '';
+    let bytes = 0;
+    let complete = false;
+    try {
+      while (captureEnabled()) {
+        const chunk = await reader.read();
+        if (chunk.done) {
+          complete = true;
+          shareBody(id, body + decoder.decode());
+          break;
+        }
+        bytes += chunk.value.byteLength;
+        if (bytes > maxBody) break;
+        body += decoder.decode(chunk.value, { stream: true });
+      }
+    } finally {
+      readers--;
+      if (!complete) void reader.cancel().catch(() => {});
+    }
+  }
+
   function trackedFetch(this: unknown, input: RequestInfo | URL) {
     const start = performance.now();
-    const result = Reflect.apply(originalFetch, this, arguments);
+    const result = Reflect.apply(originalFetch, this, arguments) as Promise<Response>;
     if (active) {
       try {
         const url = typeof input === 'string' ? input : input instanceof Request ? input.url :
           input instanceof URL ? input.href : undefined;
-        started('fetch', url, start);
+        const id = started('fetch', url, start);
+        if (id !== undefined && captureEnabled() && url && new URL(url, document.baseURI).origin === location.origin) {
+          return result.then(response => {
+            void readFetchBody(id, response).catch(() => {});
+            return response;
+          });
+        }
       } catch { /* A page object should not affect the original fetch result. */ }
     }
     return result;
@@ -49,11 +104,21 @@ export function installAjaxProbe(token: string, marker: string) {
     const start = performance.now();
     const result = Reflect.apply(originalSend, this, arguments);
     const id = started('xmlhttprequest', xhrUrls.get(this), start);
-    if (id !== undefined && this.readyState !== XMLHttpRequest.DONE) {
-      this.addEventListener('loadend', () => {
-        if (!active || this.status !== 0) return;
-        try { post({ siteInspectorAjax: 'failed', token, id }, location.origin); } catch { /* The page may have navigated. */ }
-      }, { once: true });
+    if (id !== undefined) {
+      const capture = captureEnabled();
+      const inspect = () => {
+        if (!active) return;
+        try {
+          if (this.status === 0) post({ siteInspectorAjax: 'failed', token, id }, location.origin);
+          else if (capture && jsonResponse(this.responseURL, this.getResponseHeader('Content-Type'),
+            this.getResponseHeader('Content-Length'))) {
+            if (this.responseType === '' || this.responseType === 'text') shareBody(id, this.responseText);
+            else if (this.responseType === 'json') shareBody(id, JSON.stringify(this.response));
+          }
+        } catch { /* The response may be unavailable to the page. */ }
+      };
+      if (this.readyState === XMLHttpRequest.DONE) inspect();
+      else this.addEventListener('loadend', inspect, { once: true });
     }
     return result;
   }

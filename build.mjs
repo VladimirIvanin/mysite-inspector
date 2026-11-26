@@ -1,11 +1,12 @@
 import { build } from 'esbuild';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 
-const { version: firefoxVersion, chromeVersion, dependencies, optionalDependencies, peerDependencies } =
+const { name, version: firefoxVersion, chromeVersion, dependencies, optionalDependencies, peerDependencies } =
   JSON.parse(await readFile('package.json', 'utf8'));
 if ([dependencies, optionalDependencies, peerDependencies].some(entries => Object.keys(entries ?? {}).length)) {
-  throw new Error('Runtime npm dependencies are not allowed in Site Inspector.');
+  throw new Error(`Runtime npm dependencies are not allowed in ${name}.`);
 }
+const homepage = 'https://github.com/VladimirIvanin/mysite-inspector';
 const panel = await readFile('src/panel.html', 'utf8');
 for (const firefox of [true, false]) {
   const outdir = firefox ? 'dist/firefox' : 'dist/chrome';
@@ -33,16 +34,18 @@ for (const firefox of [true, false]) {
     content_security_policy: {
       extension_pages: "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://cdn.insales-shop.ru; object-src 'none'; base-uri 'none';",
     },
-    name: 'Site Inspector',
+    name,
     description: 'Диагностика страниц, ресурсов и времени загрузки',
+    homepage_url: homepage,
     version: firefox ? firefoxVersion : chromeVersion,
     permissions: ['activeTab', 'scripting', 'clipboardWrite'],
-    action: { default_title: 'Site Inspector', default_icon: 'icon.png' },
+    action: { default_title: name, default_icon: 'icon.png' },
     icons: { 96: 'icon.png' },
     ...(firefox ? {
+      developer: { name: 'Vladimir Ivanin', url: homepage },
       background: { scripts: ['background.js'] },
       sidebar_action: {
-        default_title: 'Site Inspector', default_panel: 'panel.html', default_icon: 'icon.png',
+        default_title: name, default_panel: 'panel.html', default_icon: 'icon.png',
         open_at_install: false,
       },
       browser_specific_settings: {

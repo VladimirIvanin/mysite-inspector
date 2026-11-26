@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ajaxLimit, collectAjax, resolvePendingAjax } from '../src/ajax.ts';
+import { ajaxLimit, collectAjax, resolvePendingAjax, sortAjaxRows } from '../src/ajax.ts';
 
 const origin = 'https://shop.test';
 const fetchTiming = {
@@ -71,4 +71,17 @@ test('a completed request clears one matching pending request, leaving concurren
   ];
   assert.deepEqual(resolvePendingAjax(pending, requests).map(request => request.id), [2, 3]);
   assert.equal(resolvePendingAjax(pending, [{ ...requests[0], startMs: 200 }]).length, 3);
+});
+
+test('AJAX sorting puts new requests first by default and unknown sizes last', () => {
+  const { requests } = collectAjax([
+    { ...fetchTiming, startTime: 100, duration: 2000, encodedBodySize: 0, decodedBodySize: 0, transferSize: 0, responseStatus: 0 },
+    { ...fetchTiming, startTime: 200, duration: 100, encodedBodySize: 5000 },
+    { ...fetchTiming, startTime: 300, duration: 300, encodedBodySize: 2000 },
+  ], origin);
+  const ongoing = { id: 1, url: origin + '/test', type: 'fetch' as const, startMs: 250, startedAt: 1000 };
+  const rows = [...requests, ongoing];
+  assert.deepEqual(sortAjaxRows(rows, 'newest', 1600).map(request => request.startMs), [300, 250, 200, 100]);
+  assert.deepEqual(sortAjaxRows(rows, 'duration', 1600).map(request => request.startMs), [100, 250, 300, 200]);
+  assert.deepEqual(sortAjaxRows(rows, 'size', 1600).map(request => request.startMs), [200, 300, 250, 100]);
 });

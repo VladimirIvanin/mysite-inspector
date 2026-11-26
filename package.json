@@ -1,7 +1,7 @@
 {
-  "name": "site-inspector",
-  "version": "1.0.25",
-  "chromeVersion": "1.1.25",
+  "name": "mysite-inspector",
+  "version": "1.0.29",
+  "chromeVersion": "1.1.29",
   "private": true,
   "type": "module",
   "scripts": {

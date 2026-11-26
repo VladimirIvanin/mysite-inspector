@@ -127,6 +127,22 @@ if (!state.insalesInspectorInstalled) {
     observer.observe({ type: 'resource', buffered: true });
 
     let traceToken: string | undefined;
+    const jsonMarker = ajaxTraceMarker + '-json';
+    let bodyEvent: string | undefined;
+    function onBody(event: Event) {
+      if (!traceToken || document.documentElement?.getAttribute(jsonMarker) !== traceToken) return;
+      try {
+        const detail = (event as CustomEvent).detail;
+        if (typeof detail !== 'string' || detail.length > 65_560) return;
+        const delimiter = detail.indexOf('\n');
+        if (delimiter < 1 || delimiter > 16) return;
+        const id = Number(detail.slice(0, delimiter));
+        const body = detail.slice(delimiter + 1);
+        if (Number.isSafeInteger(id) && id > 0 && body.length <= 65_536) {
+          port.postMessage({ trace: 'body', token: traceToken, id, body });
+        }
+      } catch { /* Invalid or stale response sample. */ }
+    }
     function onTrace(event: MessageEvent) {
       if ((event.source && event.source !== window) || event.origin !== location.origin) return;
       const data = event.data;
@@ -150,8 +166,11 @@ if (!state.insalesInspectorInstalled) {
     function stopTrace() {
       if (!traceToken) return;
       window.removeEventListener('message', onTrace);
+      if (bodyEvent) document.removeEventListener(bodyEvent, onBody);
+      bodyEvent = undefined;
       if (document.documentElement?.getAttribute(ajaxTraceMarker) === traceToken) {
         document.documentElement.removeAttribute(ajaxTraceMarker);
+        document.documentElement.removeAttribute(jsonMarker);
       }
       document.dispatchEvent(new Event(ajaxTraceMarker + '-' + traceToken));
       traceToken = undefined;
@@ -159,12 +178,18 @@ if (!state.insalesInspectorInstalled) {
 
     port.onMessage.addListener(message => {
       if (message.trace === 'stop') stopTrace();
+      if (message.trace === 'json' && traceToken && document.documentElement?.getAttribute(ajaxTraceMarker) === traceToken) {
+        if (message.enabled === true) document.documentElement.setAttribute(jsonMarker, traceToken);
+        else document.documentElement.removeAttribute(jsonMarker);
+      }
       if (message.trace !== 'start' || typeof message.token !== 'string' || !document.documentElement) return;
       stopTrace();
       traceToken = message.token;
       document.documentElement.setAttribute(ajaxTraceMarker, traceToken!);
       window.addEventListener('message', onTrace);
-      port.postMessage({ trace: 'ready', token: traceToken });
+      bodyEvent = 'site-inspector-response-' + crypto.randomUUID();
+      document.addEventListener(bodyEvent, onBody);
+      port.postMessage({ trace: 'ready', token: traceToken, bodyEvent });
     });
     port.onDisconnect.addListener(() => {
       observer.disconnect();

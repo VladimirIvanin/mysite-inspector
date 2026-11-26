@@ -1,5 +1,5 @@
 import { api, firefox } from './browser.ts';
-import { ajaxLimit, ajaxPortName, ajaxTraceMarker, keepLatestAjax, resolvePendingAjax, type PendingAjax } from './ajax.ts';
+import { ajaxLimit, ajaxPortName, ajaxTraceMarker, keepLatestAjax, resolvePendingAjax, sortAjaxRows, type AjaxOrder, type PendingAjax } from './ajax.ts';
 import { installAjaxProbe } from './ajax-probe.ts';
 import { formatBytes, httpUrl, type AjaxRequest, type Resource, type Snapshot, type Widget } from './model.ts';
 import { describeBytes, fileSize, measureCdnFiles, needsCdnSize } from './resources.ts';
@@ -30,6 +30,9 @@ let traceToken: string | undefined;
 let pendingAjax: PendingAjax[] = [];
 let traceFailures: { url: string; detail: string }[] = [];
 let elapsedTimer: number | undefined;
+let responseIds = new WeakMap<AjaxRequest, number>();
+const responseBodies = new Map<number, string>();
+const expandedAjax = new WeakSet<AjaxRequest>();
 let measureOnOpen = false;
 let showOversizedImages = false;
 const resourceKinds = ['image', 'script', 'style'] as const;
@@ -382,7 +385,9 @@ function updateAjaxClocks() {
     return;
   }
   for (const clock of byId('ajax').querySelectorAll<HTMLElement>('[data-ajax-started]')) {
-    clock.textContent = ms(Math.max(0, Math.round(now - Number(clock.dataset.ajaxStarted))));
+    const elapsed = Math.max(0, Math.round(now - Number(clock.dataset.ajaxStarted)));
+    clock.textContent = ms(elapsed);
+    clock.dataset.load = latencyLevel(elapsed);
   }
 }
 
@@ -395,8 +400,20 @@ function syncAjaxClock() {
   }
 }
 
+function latencyLevel(duration: number) {
+  if (duration >= 1000) return 'large';
+  if (duration >= 300) return 'medium';
+  return 'normal';
+}
+
+function formatResponse(body: string) {
+  if ((body.match(/[\[{]/g)?.length ?? 0) > 100) return body;
+  try { return JSON.stringify(JSON.parse(body), null, 2); }
+  catch { return body; }
+}
+
 function renderAjax(data: Snapshot | undefined) {
-  const pane = byId('ajax');
+  const pane = byId('ajax-list');
   pane.replaceChildren();
   if (!data || (!data.ajax.length && !pendingAjax.length && !traceFailures.length)) {
     pane.append(create('p', data ? 'Пока нет fetch или XHR. Выполните действие на странице.' :
@@ -405,46 +422,76 @@ function renderAjax(data: Snapshot | undefined) {
     return;
   }
 
-  for (const request of [...pendingAjax].reverse()) {
-    const url = new URL(request.url);
-    const item = row(pane, url.host + url.pathname);
-    item.className = 'ajax-request ajax-pending';
-    const details = create('p', request.type === 'fetch' ? 'fetch · Выполняется · ' : 'XHR · Выполняется · ');
-    const clock = create('strong', '');
-    clock.dataset.ajaxStarted = String(request.startedAt);
-    details.append(clock);
-    item.append(details);
-  }
-  for (const failed of traceFailures) {
-    const item = row(pane, failed.url, failed.detail);
-    item.className = 'ajax-request ajax-error';
-  }
-  syncAjaxClock();
-
+  const order = byId<HTMLSelectElement>('ajax-order').value as AjaxOrder;
+  const capture = byId<HTMLInputElement>('ajax-capture').checked;
   const note = data.ajax.length === ajaxLimit
     ? 'Последние ' + ajaxLimit + ' завершённых запросов'
     : 'Завершённых запросов: ' + data.ajax.length;
-  pane.append(create('h3', note));
+  pane.append(create('p', pendingAjax.length ? note + ' · выполняется ' + pendingAjax.length : note));
   const bytes = (value: number | null) => value === null ? 'н/д' : formatBytes(value);
-  for (const request of data.ajax) {
+  for (const request of sortAjaxRows([...data.ajax, ...pendingAjax], order, Date.now())) {
     const url = new URL(request.url);
-    const item = row(pane, url.host + url.pathname, [
-      request.type === 'xmlhttprequest' ? 'XHR' : 'fetch',
-      request.status ? 'HTTP ' + request.status : '',
-      `+${request.startMs} мс · всего ${ms(request.durationMs)}`,
-    ].filter(Boolean).join(' · '));
+    const item = document.createElement('article');
     item.className = 'ajax-request';
-    if (request.status !== null && request.status >= 400) item.classList.add('ajax-error');
-    item.append(create('small', 'Ожидание ' + ms(request.waitMs) + ' · чтение ' + ms(request.downloadMs)));
-    const traffic = create('small', '');
-    traffic.className = 'ajax-traffic';
-    traffic.append('Тело ответа ', request.bodyBytes === null ? 'н/д' : sizeBadge(request.bodyBytes, 'ajax'),
-      ' · по сети ' + bytes(request.transferredBytes));
-    item.append(traffic);
+    const path = create('strong', url.pathname);
+    path.className = 'ajax-path';
+    path.title = request.url;
+    const metrics = document.createElement('span');
+    metrics.className = 'ajax-metrics';
+    const kind = request.type === 'xmlhttprequest' ? 'XHR' : 'fetch';
+    if (!('durationMs' in request)) {
+      const heading = document.createElement('div');
+      heading.className = 'ajax-row';
+      const clock = create('strong', '');
+      clock.className = 'latency-badge';
+      clock.dataset.ajaxStarted = String(request.startedAt);
+      item.classList.add('ajax-pending');
+      metrics.append(create('small', kind + ' · Выполняется'), clock);
+      heading.append(path, metrics);
+      item.append(heading);
+      pane.append(item);
+      continue;
+    }
+
+    const heading = create('button', '');
+    heading.className = 'ajax-row ajax-row-button';
+    heading.type = 'button';
+    const state = create('small', [kind, request.status ? 'HTTP ' + request.status : ''].filter(Boolean).join(' · '));
+    if (request.status !== null && request.status >= 400) state.classList.add('ajax-status-error');
+    const time = create('span', ms(request.durationMs));
+    time.className = 'latency-badge';
+    time.dataset.load = latencyLevel(request.durationMs);
+    metrics.append(state, time);
+    if (request.bodyBytes !== null) metrics.append(sizeBadge(request.bodyBytes, 'ajax'));
+    heading.append(path, metrics);
+
+    const detail = document.createElement('div');
+    detail.className = 'ajax-detail';
+    detail.hidden = !expandedAjax.has(request);
+    heading.setAttribute('aria-expanded', String(!detail.hidden));
+    heading.onclick = () => {
+      detail.hidden = !detail.hidden;
+      if (detail.hidden) expandedAjax.delete(request);
+      else expandedAjax.add(request);
+      heading.setAttribute('aria-expanded', String(!detail.hidden));
+    };
+    detail.append(create('small', url.host + ' · Запуск +' + request.startMs + ' мс после навигации'));
+    detail.append(create('small', 'Ожидание ' + ms(request.waitMs) + ' · Чтение ' + ms(request.downloadMs)));
+    detail.append(create('small', 'Тело ответа ' + bytes(request.bodyBytes) + ' · Передано ' + bytes(request.transferredBytes)));
+    const id = responseIds.get(request);
+    const body = id === undefined ? undefined : responseBodies.get(id);
+    if (body !== undefined) detail.append(create('pre', body));
+    else detail.append(create('small', capture
+      ? 'Ответ доступен для новых JSON-запросов к этому сайту размером до 64 КиБ.'
+      : 'Включите «Показывать JSON ответов» и повторите действие на странице.'));
+    item.append(heading, detail);
+    pane.append(item);
   }
-  if (data.ajax.some(request => request.bodyBytes === null || request.waitMs === null)) {
-    pane.append(create('small', 'Для части запросов браузер не предоставил размеры или отдельные фазы.'));
+  for (const failed of traceFailures) {
+    const item = row(pane, new URL(failed.url).pathname, failed.detail);
+    item.className = 'ajax-request ajax-error';
   }
+  syncAjaxClock();
 }
 
 function renderSlowestJson(data: Snapshot | undefined) {
@@ -461,6 +508,9 @@ function clearAjaxTrace() {
   traceToken = undefined;
   pendingAjax = [];
   traceFailures = [];
+  responseBodies.clear();
+  responseIds = new WeakMap();
+  byId<HTMLInputElement>('ajax-capture').checked = false;
   syncAjaxClock();
 }
 
@@ -492,17 +542,28 @@ function connectAjax() {
   ajaxPort = port;
   port.onMessage.addListener(message => {
     if (ajaxPort !== port || snapshot !== data) return;
-    if (message.trace === 'ready' && traceToken && message.token === traceToken) {
-      void api.scripting.executeScript({ target, world: 'MAIN', func: installAjaxProbe, args: [traceToken, ajaxTraceMarker] }).catch(() => {});
+    if (message.trace === 'ready' && traceToken && message.token === traceToken && typeof message.bodyEvent === 'string') {
+      void api.scripting.executeScript({ target, world: 'MAIN', func: installAjaxProbe, args: [traceToken, ajaxTraceMarker, message.bodyEvent] }).catch(() => {});
       return;
     }
     if (message.trace === 'start' && traceToken && message.token === traceToken && !byId('ajax').hidden) {
       const request = message.request as PendingAjax;
       // A very fast request can reach Resource Timing before the page message.
-      const completedNearStart = data.ajax.some(item => item.url === request.url && item.type === request.type &&
-        Math.abs(item.startMs - request.startMs) <= 3);
-      if (!completedNearStart) pendingAjax = [...pendingAjax, request].slice(-ajaxLimit);
+      const completedNearStart = data.ajax.find(item => !responseIds.has(item) && item.url === request.url &&
+        item.type === request.type && Math.abs(item.startMs - request.startMs) <= 3);
+      if (completedNearStart) responseIds.set(completedNearStart, request.id);
+      else pendingAjax = [...pendingAjax, request].slice(-ajaxLimit);
       renderAjax(data);
+      return;
+    }
+    if (message.trace === 'body' && traceToken && message.token === traceToken &&
+        byId<HTMLInputElement>('ajax-capture').checked && typeof message.body === 'string') {
+      responseBodies.set(message.id, formatResponse(message.body));
+      if (responseBodies.size > 12) {
+        const oldest = responseBodies.keys().next();
+        if (!oldest.done) responseBodies.delete(oldest.value);
+      }
+      if (!byId('ajax').hidden) renderAjax(data);
       return;
     }
     if (message.trace === 'failed' && traceToken && message.token === traceToken) {
@@ -517,7 +578,7 @@ function connectAjax() {
     }
     if (!Array.isArray(message.requests)) return;
     const requests = message.requests as AjaxRequest[];
-    pendingAjax = resolvePendingAjax(pendingAjax, requests);
+    pendingAjax = resolvePendingAjax(pendingAjax, requests, (request, id) => responseIds.set(request, id));
     data.ajax = keepLatestAjax(message.initial ? requests : [...data.ajax, ...requests]);
     if (message.slowestJson && (!data.slowestJson || message.slowestJson.durationMs > data.slowestJson.durationMs)) {
       data.slowestJson = message.slowestJson;
@@ -614,6 +675,13 @@ for (const heading of document.querySelectorAll('details > summary')) {
     });
   });
 }
+byId('ajax-order').onchange = () => renderAjax(snapshot);
+byId<HTMLInputElement>('ajax-capture').onchange = event => {
+  const enabled = (event.currentTarget as HTMLInputElement).checked;
+  if (!enabled) responseBodies.clear();
+  ajaxPort?.postMessage({ trace: 'json', enabled });
+  renderAjax(snapshot);
+};
 byId('copy').onclick = async () => {
   if (!snapshot) return;
   try {
@@ -627,7 +695,7 @@ byId('json').onclick = () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'site-inspector.json';
+  link.download = 'mysite-inspector.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
