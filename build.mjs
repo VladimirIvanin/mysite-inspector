@@ -65,4 +65,5 @@ for (const firefox of [true, false]) {
   await writeFile(outdir + '/manifest.json', JSON.stringify(manifest, null, 2) + '\n');
   await writeFile(outdir + '/panel.html', firefox ? panel.replace(/<header data-chrome-only>[\s\S]*?<\/header>\r?\n/, '') : panel);
   for (const file of ['panel.css', 'icon.png']) await copyFile('src/' + file, outdir + '/' + file);
+  await copyFile('LICENSE', outdir + '/LICENSE');
 }

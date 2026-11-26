@@ -4,6 +4,7 @@
   "chromeVersion": "1.1.29",
   "private": true,
   "type": "module",
+  "license": "MIT",
   "scripts": {
     "build": "node build.mjs",
     "check": "tsc --noEmit",
