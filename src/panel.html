@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site Inspector</title>
+<link rel="stylesheet" href="panel.css">
+<script src="panel.js" defer></script>
+</head>
+<body>
+<header data-chrome-only><img src="icon.png" alt="" width="23" height="23"><h1>Site Inspector</h1></header>
+<main>
+<section class="passport" aria-label="Паспорт страницы">
+<h2 id="domain">Текущая вкладка</h2>
+<dl><div><dt>Поколение темы</dt><dd id="generation">—</dd></div><div><dt>Common JS</dt><dd id="common">—</dd></div><div><dt>Элементы DOM</dt><dd id="nodes">—</dd></div>
+<div id="slowest-json" hidden><dt>Самый долгий JSON</dt><dd><span id="json-duration"></span><small id="json-path"></small></dd></div></dl>
+<p id="first-issue" class="finding" hidden></p>
+</section>
+<p id="status" role="status"></p>
+<nav class="tabs" role="tablist" aria-label="Диагностика страницы">
+<button type="button" id="overview-tab" role="tab" aria-selected="true" aria-controls="sections">Обзор</button>
+<button type="button" id="slow-tab" role="tab" aria-selected="false" aria-controls="slow-requests" tabindex="-1">Самые медленные запросы</button>
+<button type="button" id="ajax-tab" role="tab" aria-selected="false" aria-controls="ajax" tabindex="-1">AJAX</button>
+</nav>
+<div id="sections" role="tabpanel" aria-labelledby="overview-tab" tabindex="0">
+<details><summary>Проблемы <span id="issues-count"></span><span class="section-collapse" aria-hidden="true">Скрыть</span></summary><div id="issues"></div></details>
+<details>
+<summary>Виджеты <span id="widgets-count"></span><span class="section-collapse" aria-hidden="true">Скрыть</span></summary>
+<div>
+<div id="widget-controls" class="widget-controls" hidden>
+<label>Происхождение
+<select id="widget-origin">
+<option value="all">Все</option>
+<option value="system">Системные</option>
+<option value="custom">Кастомные</option>
+<option value="unknown">Не определено</option>
+</select>
+</label>
+<label>Сортировка
+<select id="widget-sort">
+<option value="page">На странице</option>
+<option value="nodes">Больше DOM-элементов</option>
+<option value="images">Больше картинок</option>
+</select>
+</label>
+</div>
+<div id="widgets"></div>
+</div>
+</details>
+<details id="resources-section">
+<summary>Ресурсы <span id="resources-count"></span><span class="section-collapse" aria-hidden="true">Скрыть</span></summary>
+<div>
+<div class="resource-nav" id="resource-nav" role="group" aria-label="Тип ресурса" hidden>
+<button type="button" id="resource-image" aria-pressed="true" aria-controls="resources">Изображения <span id="resource-image-count"></span></button>
+<button type="button" id="resource-script" aria-pressed="false" aria-controls="resources">Скрипты <span id="resource-script-count"></span></button>
+<button type="button" id="resource-style" aria-pressed="false" aria-controls="resources">Стили <span id="resource-style-count"></span></button>
+</div>
+<div id="resources" class="resource-group"></div>
+</div>
+</details>
+<details><summary>Загрузка <span id="load-count"></span><span class="section-collapse" aria-hidden="true">Скрыть</span></summary><div id="loading"></div></details>
+</div>
+<div id="slow-requests" role="tabpanel" aria-labelledby="slow-tab" tabindex="0" hidden></div>
+<div id="ajax" role="tabpanel" aria-labelledby="ajax-tab" tabindex="0" hidden></div>
+<footer>
+<details>
+<summary>Данные для разработчика<span class="section-collapse" aria-hidden="true">Скрыть</span></summary>
+<div>
+<p>Приложите файл к задаче, если разработчику нужен список ресурсов, виджетов и замеров страницы.</p>
+<button id="json" type="button">Скачать данные (JSON)</button>
+</div>
+</details>
+<div class="actions"><button id="copy" class="primary" type="button">Скопировать отчёт</button></div>
+<p id="copy-status" role="status"></p>
+</footer>
+</main>
+</body>
+</html>

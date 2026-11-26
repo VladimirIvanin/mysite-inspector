@@ -1,0 +1,20 @@
+{
+  "name": "site-inspector",
+  "version": "1.0.25",
+  "chromeVersion": "1.1.25",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test test/*.test.ts",
+    "lint:firefox": "web-ext lint --source-dir dist/firefox",
+    "package:firefox": "web-ext build --source-dir dist/firefox --artifacts-dir artifacts --overwrite-dest"
+  },
+  "devDependencies": {
+    "@types/chrome": "0.3.8",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3",
+    "web-ext": "10.8.0"
+  }
+}
